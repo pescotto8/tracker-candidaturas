@@ -1,4 +1,4 @@
-/* Impulso v2.0 · estilos JavaFX siguiendo el prototipo Figma */
+/* Impulso v3.0 · estilos JavaFX siguiendo el prototipo Figma */
 
 .root {
     -fx-font-family: "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
@@ -135,3 +135,19 @@
 .separator:horizontal .line { -fx-border-color: #e2e8f0; -fx-border-width: 1 0 0 0; }
 .hyperlink { -fx-text-fill: #2563eb; -fx-font-weight: bold; }
 .link-danger.hyperlink { -fx-text-fill: #dc2626; }
+
+/* ---------- v3.0 · notas, asistente IA y accesibilidad ---------- */
+.btn-ia { -fx-background-color: #7c3aed; -fx-text-fill: white; -fx-font-weight: bold; -fx-background-radius: 8; -fx-padding: 8 16 8 16; -fx-cursor: hand; }
+.btn-ia:hover { -fx-background-color: #6d28d9; }
+.btn-ia:disabled { -fx-background-color: #c4b5fd; -fx-opacity: 1; }
+
+.notas-lista { -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0; }
+.notas-lista .list-cell { -fx-background-color: transparent; -fx-padding: 4 0 4 0; }
+.notas-lista .list-cell:filled:selected, .notas-lista .list-cell:filled:hover { -fx-background-color: transparent; }
+.nota-item { -fx-background-color: #f8fafc; -fx-background-radius: 8; -fx-border-color: #e2e8f0; -fx-border-radius: 8; -fx-padding: 10 12 10 12; }
+
+.button:focused, .hyperlink:focused, .toggle-button:focused { -fx-border-color: #1d4ed8; -fx-border-width: 2; -fx-border-radius: 8; }
+.hyperlink:focused { -fx-border-insets: -2; }
+.combo-box:focused, .date-picker:focused { -fx-border-color: #2563eb; -fx-border-width: 2; }
+.table-view:focused .table-row-cell:selected { -fx-background-color: #dbeafe; }
+.list-view:focused { -fx-border-color: #2563eb; -fx-border-radius: 8; }
