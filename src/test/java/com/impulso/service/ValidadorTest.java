@@ -1,8 +1,10 @@
 package com.impulso.service;
 
+import com.impulso.model.Contacto;
 import com.impulso.model.Empresa;
 import com.impulso.model.Entrevista;
 import com.impulso.model.Estado;
+import com.impulso.model.Nota;
 import com.impulso.model.Oferta;
 import com.impulso.model.ResultadoEntrevista;
 import com.impulso.model.TipoEntrevista;
@@ -113,5 +115,49 @@ class ValidadorTest {
         completa.setTipo(TipoEntrevista.TECNICA);
         completa.setResultado(ResultadoEntrevista.PENDIENTE);
         assertTrue(Validador.validar(completa).isEmpty());
+    }
+
+    private Contacto contactoValido() {
+        Empresa e = new Empresa();
+        e.setId(1);
+        Contacto c = new Contacto();
+        c.setNombre("Ana Ruiz");
+        c.setEmail("ana.ruiz@indra.com");
+        c.setEmpresaActual(e);
+        c.setFechaContacto(LocalDate.now().minusDays(1));
+        return c;
+    }
+
+    @Test
+    void validContactHasNoErrors() {
+        assertTrue(Validador.validar(contactoValido()).isEmpty());
+    }
+
+    @Test
+    void contactPhoneIsOptionalButMustLookLikeAPhone() {
+        Contacto c = contactoValido();
+        c.setTelefono("+34 600 123 456");
+        assertTrue(Validador.validar(c).isEmpty());
+
+        c.setTelefono("abc");
+        assertEquals(1, Validador.validar(c).size());
+    }
+
+    @Test
+    void contactNeedsValidEmailCompanyAndDate() {
+        Contacto c = contactoValido();
+        c.setEmail("sin-arroba");
+        c.setEmpresaActual(null);
+        c.setFechaContacto(LocalDate.now().plusDays(1));
+
+        assertEquals(3, Validador.validar(c).size());
+    }
+
+    @Test
+    void noteNeedsContentAndPastDate() {
+        assertTrue(Validador.validar(new Nota("Llamada", LocalDate.now())).isEmpty());
+        assertEquals(1, Validador.validar(new Nota(" ", LocalDate.now())).size());
+        assertEquals(1, Validador.validar(new Nota("x", LocalDate.now().plusDays(1))).size());
+        assertEquals(1, Validador.validar(new Nota("x".repeat(2001), LocalDate.now())).size());
     }
 }

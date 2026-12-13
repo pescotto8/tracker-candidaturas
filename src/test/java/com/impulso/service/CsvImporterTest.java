@@ -1,6 +1,20 @@
 package com.impulso.service;
 
+import com.impulso.db.DataAccessException;
+import com.impulso.db.Database;
 import com.impulso.model.Estado;
+import com.impulso.model.OfertaFilter;
+import com.impulso.repository.ContactoRepository;
+import com.impulso.repository.EmpresaRepository;
+import com.impulso.repository.EntrevistaRepository;
+import com.impulso.repository.NotaRepository;
+import com.impulso.repository.OfertaRepository;
+import com.impulso.support.TestDatabase;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -37,7 +51,7 @@ class CsvImporterTest {
         assertEquals(Estado.PENDIENTE, fila.oferta().getEstado());
         assertEquals(LocalDate.of(2026, 10, 20), fila.oferta().getFechaPostulacion());
         assertEquals("https://www.indracompany.com/empleo", fila.oferta().getEnlace());
-        assertEquals("Contacto por LinkedIn", fila.oferta().getNotas());
+        assertEquals("Contacto por LinkedIn", fila.nota());
     }
 
     @Test
@@ -45,7 +59,7 @@ class CsvImporterTest {
         CsvImporter.Fila fila = CsvImporter.parsear(2, CsvImporter.partir("5;Titulo;Acme;ACEPTADO;01/02/2026;;"));
 
         assertNull(fila.oferta().getEnlace());
-        assertNull(fila.oferta().getNotas());
+        assertNull(fila.nota());
         assertEquals(Estado.ACEPTADO, fila.oferta().getEstado());
     }
 
@@ -77,5 +91,56 @@ class CsvImporterTest {
     void isoDateIsNotAcceptedInV1Format() {
         assertThrows(IllegalArgumentException.class,
                 () -> CsvImporter.parsear(3, CsvImporter.partir("1;Titulo;Acme;pendiente;2026-02-01;;")));
+    }
+
+    private static final String CABECERA = "id;titulo;empresa;estado;fechaPostulacion;enlace;notas\n";
+
+    @Test
+    void importsIntoTheDatabaseWithNotesAndSkipsDuplicates(@TempDir Path dir) throws IOException {
+        Database db = TestDatabase.crear();
+        try {
+            ImpulsoService service = new ImpulsoService(db, new EmpresaRepository(), new OfertaRepository(),
+                    new EntrevistaRepository(), new ContactoRepository(), new NotaRepository());
+            Path csv = dir.resolve("datos.csv");
+            Files.writeString(csv, CABECERA
+                    + "1;Java Junior;Indra;pendiente;20/10/2026;;Contacto por LinkedIn\n"
+                    + "2;Backend;Indra;aceptado;21/10/2026;;\n"
+                    + "3;Frontend;Nttdata;rechazado;22/10/2026;;\n");
+            CsvImporter importador = new CsvImporter(db);
+
+            CsvImporter.Resultado primera = importador.importar(csv);
+            CsvImporter.Resultado segunda = importador.importar(csv);
+
+            assertEquals(2, primera.empresasNuevas());
+            assertEquals(3, primera.ofertas());
+            assertEquals(0, segunda.ofertas());
+            assertEquals(3, segunda.omitidas());
+            assertEquals(3, service.totalOfertas());
+            var java = service.buscarOfertas(OfertaFilter.vacio(), 10, 0).stream()
+                    .filter(o -> o.getTitulo().equals("Java Junior")).findFirst().orElseThrow();
+            assertEquals("Contacto por LinkedIn", service.notasDe(java.getId()).get(0).getContenido());
+        } finally {
+            db.close();
+        }
+    }
+
+    @Test
+    void badRowRollsBackTheWholeImport(@TempDir Path dir) throws IOException {
+        Database db = TestDatabase.crear();
+        try {
+            ImpulsoService service = new ImpulsoService(db, new EmpresaRepository(), new OfertaRepository(),
+                    new EntrevistaRepository(), new ContactoRepository(), new NotaRepository());
+            Path csv = dir.resolve("datos.csv");
+            Files.writeString(csv, CABECERA
+                    + "1;Java Junior;Indra;pendiente;20/10/2026;;\n"
+                    + "2;Backend;Indra;inexistente;21/10/2026;;\n");
+
+            assertThrows(DataAccessException.class, () -> new CsvImporter(db).importar(csv));
+
+            assertEquals(0, service.totalOfertas());
+            assertEquals(0, service.listarEmpresas(null).size());
+        } finally {
+            db.close();
+        }
     }
 }
