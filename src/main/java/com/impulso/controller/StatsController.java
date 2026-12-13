@@ -109,7 +109,7 @@ public class StatsController {
                     + porEstado.getOrDefault(Estado.ENTREVISTA.name(), 0);
 
             kpiTotal.setText(String.valueOf(total));
-            kpiExito.setText(total == 0 ? "0,0 %" : Fmt.percent(aceptadas / (double) total));
+            kpiExito.setText(Fmt.percent(ImpulsoService.tasaExito(porEstado)));
             kpiExitoDetalle.setText(aceptadas + " aceptadas / " + total);
             kpiActivos.setText(String.valueOf(activos));
             kpiEmpresas.setText(String.valueOf(porEmpresa.size()));
@@ -127,9 +127,10 @@ public class StatsController {
             // Distribución de estados
             lblTotalEstados.setText("Total: " + total + " · mismo conjunto que el listado");
             boxEstados.getChildren().clear();
+            Map<Estado, Double> porcentajes = ImpulsoService.porcentajes(porEstado);
             for (Estado e : Estado.values()) {
                 int n = porEstado.getOrDefault(e.name(), 0);
-                double frac = total == 0 ? 0 : n / (double) total;
+                double frac = porcentajes.get(e);
                 Label pill = new Label("● " + e);
                 pill.getStyleClass().addAll("pill", e.getCssClass() + "-pill");
                 Label valor = new Label(n + " · " + Fmt.percent(frac));
