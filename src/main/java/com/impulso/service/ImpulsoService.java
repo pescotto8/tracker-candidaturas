@@ -2,33 +2,58 @@ package com.impulso.service;
 
 import com.impulso.db.DataAccessException;
 import com.impulso.db.Database;
+import com.impulso.model.Contacto;
 import com.impulso.model.Empresa;
 import com.impulso.model.Entrevista;
 import com.impulso.model.Estado;
+import com.impulso.model.Nota;
 import com.impulso.model.Oferta;
 import com.impulso.model.OfertaFilter;
+import com.impulso.repository.ContactoRepository;
 import com.impulso.repository.EmpresaRepository;
 import com.impulso.repository.EntrevistaRepository;
+import com.impulso.repository.NotaRepository;
 import com.impulso.repository.OfertaRepository;
 
+import java.time.LocalDate;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 /**
- * Capa de servicio: valida, abre conexiones y define los límites transaccionales.
- * Los controladores solo hablan con esta clase.
+ * Capa de servicio: valida, define los límites transaccionales y delega la persistencia
+ * en los repositorios. Los controladores solo hablan con esta clase.
  */
 public class ImpulsoService {
 
-    private static final ImpulsoService INSTANCE = new ImpulsoService();
+    private static ImpulsoService instance;
 
-    private final EmpresaRepository empresas = new EmpresaRepository();
-    private final OfertaRepository ofertas = new OfertaRepository();
-    private final EntrevistaRepository entrevistas = new EntrevistaRepository();
+    private final Database db;
+    private final EmpresaRepository empresas;
+    private final OfertaRepository ofertas;
+    private final EntrevistaRepository entrevistas;
+    private final ContactoRepository contactos;
+    private final NotaRepository notas;
 
-    public static ImpulsoService get() {
-        return INSTANCE;
+    public ImpulsoService(Database db, EmpresaRepository empresas, OfertaRepository ofertas,
+                          EntrevistaRepository entrevistas, ContactoRepository contactos, NotaRepository notas) {
+        this.db = db;
+        this.empresas = empresas;
+        this.ofertas = ofertas;
+        this.entrevistas = entrevistas;
+        this.contactos = contactos;
+        this.notas = notas;
+    }
+
+    /** Instancia compartida de la aplicación. */
+    public static synchronized ImpulsoService get() {
+        if (instance == null) {
+            instance = new ImpulsoService(Database.get(), new EmpresaRepository(), new OfertaRepository(),
+                    new EntrevistaRepository(), new ContactoRepository(), new NotaRepository());
+        }
+        return instance;
     }
 
     private static void exigir(List<String> errores) {
@@ -40,139 +65,181 @@ public class ImpulsoService {
     // ---------------- Empresas ----------------
 
     public List<Empresa> listarEmpresas(String texto) {
-        return Database.query(c -> empresas.buscar(c, texto));
+        return db.query(em -> empresas.buscar(em, texto));
     }
 
     public Optional<Empresa> empresa(int id) {
-        return Database.query(c -> empresas.buscarPorId(c, id));
+        return db.query(em -> empresas.buscarPorId(em, id));
     }
 
     public void guardarEmpresa(Empresa e) {
         exigir(Validador.validar(e));
-        Database.transactionVoid(c -> {
-            if (empresas.existeNombre(c, e.getNombre(), e.getId())) {
+        db.transactionVoid(em -> {
+            if (empresas.existeNombre(em, e.getNombre(), e.getId())) {
                 throw new DataAccessException("Ya existe una empresa con el nombre «" + e.getNombre().trim() + "».");
             }
-            if (e.getId() == 0) {
-                empresas.insertar(c, e);
-            } else {
-                empresas.actualizar(c, e);
-            }
+            empresas.guardar(em, e);
         });
     }
 
-    /** Transacción: borra entrevistas, candidaturas y empresa; todo o nada. */
+    /** Transacción: la cascada borra ofertas (con entrevistas y notas), contactos y la empresa; todo o nada. */
     public void eliminarEmpresa(int id) {
-        Database.transactionVoid(c -> {
-            entrevistas.eliminarPorEmpresa(c, id);
-            ofertas.eliminarPorEmpresa(c, id);
-            empresas.eliminar(c, id);
-        });
+        db.transactionVoid(em -> empresas.eliminar(em, id));
     }
 
     public List<Oferta> candidaturasDeEmpresa(int idEmpresa) {
-        return Database.query(c -> ofertas.buscarPorEmpresa(c, idEmpresa));
+        return db.query(em -> ofertas.buscarPorEmpresa(em, idEmpresa));
     }
 
     // ---------------- Ofertas ----------------
 
     public int contarOfertas(OfertaFilter f) {
-        return Database.query(c -> ofertas.contar(c, f));
+        return db.query(em -> ofertas.contar(em, f));
     }
 
     public List<Oferta> buscarOfertas(OfertaFilter f, int limit, int offset) {
-        return Database.query(c -> ofertas.buscar(c, f, limit, offset));
+        return db.query(em -> ofertas.buscar(em, f, limit, offset));
     }
 
     public int totalOfertas() {
-        return Database.query(ofertas::total);
+        return db.query(ofertas::total);
     }
 
     public Optional<Oferta> oferta(int id) {
-        return Database.query(c -> ofertas.buscarPorId(c, id));
+        return db.query(em -> ofertas.buscarPorId(em, id));
     }
 
     public void guardarOferta(Oferta o) {
+        guardarOferta(o, null);
+    }
+
+    /** Guarda la oferta y, si se indica, crea con ella una primera nota fechada hoy. */
+    public void guardarOferta(Oferta o, String notaInicial) {
         exigir(Validador.validar(o));
-        Database.transactionVoid(c -> {
-            if (empresas.buscarPorId(c, o.getIdEmpresa()).isEmpty()) {
-                throw new DataAccessException("La empresa seleccionada ya no existe.");
-            }
-            if (o.getId() == 0) {
-                ofertas.insertar(c, o);
-            } else {
-                ofertas.actualizar(c, o);
+        db.transactionVoid(em -> {
+            Oferta guardada = ofertas.guardar(em, o);
+            if (notaInicial != null && !notaInicial.isBlank()) {
+                notas.guardar(em, new Nota(notaInicial, LocalDate.now()), guardada.getId());
             }
         });
     }
 
     public void cambiarEstado(int idOferta, Estado estado) {
-        Database.transactionVoid(c -> ofertas.cambiarEstado(c, idOferta, estado));
+        db.transactionVoid(em -> ofertas.cambiarEstado(em, idOferta, estado));
     }
 
-    /** Transacción: borra sus entrevistas y la oferta. */
+    /** Transacción: la cascada borra sus entrevistas y notas junto con la oferta. */
     public void eliminarOferta(int id) {
-        Database.transactionVoid(c -> {
-            entrevistas.eliminarPorOferta(c, id);
-            ofertas.eliminar(c, id);
-        });
+        db.transactionVoid(em -> ofertas.eliminar(em, id));
     }
 
     // ---------------- Entrevistas ----------------
 
     public List<Entrevista> entrevistasDe(int idOferta) {
-        return Database.query(c -> entrevistas.buscarPorOferta(c, idOferta));
+        return db.query(em -> entrevistas.buscarPorOferta(em, idOferta));
     }
 
     public Optional<Entrevista> entrevista(int id) {
-        return Database.query(c -> entrevistas.buscarPorId(c, id));
+        return db.query(em -> entrevistas.buscarPorId(em, id));
     }
 
     public void guardarEntrevista(Entrevista e) {
         exigir(Validador.validar(e));
-        Database.transactionVoid(c -> {
-            if (e.getId() == 0) {
-                entrevistas.insertar(c, e);
-            } else {
-                entrevistas.actualizar(c, e);
-            }
-        });
+        db.transactionVoid(em -> entrevistas.guardar(em, e));
     }
 
     /**
-     * Guarda la entrevista y, si la candidatura seguía "Pendiente", la pasa a "Entrevista"
-     * (como en el historial del prototipo): dos tablas, una transacción.
+     * Guarda la entrevista y, si la candidatura seguía "Pendiente", la pasa a "Entrevista":
+     * dos tablas, una transacción.
      */
     public void guardarEntrevistaYAvanzarEstado(Entrevista e) {
         exigir(Validador.validar(e));
-        Database.transactionVoid(c -> {
-            if (e.getId() == 0) {
-                entrevistas.insertar(c, e);
-            } else {
-                entrevistas.actualizar(c, e);
-            }
-            Optional<Oferta> o = ofertas.buscarPorId(c, e.getIdOferta());
-            if (o.isPresent() && o.get().getEstado() == Estado.PENDIENTE) {
-                ofertas.cambiarEstado(c, e.getIdOferta(), Estado.ENTREVISTA);
+        db.transactionVoid(em -> {
+            Entrevista guardada = entrevistas.guardar(em, e);
+            Oferta oferta = guardada.getOferta();
+            if (oferta.getEstado() == Estado.PENDIENTE) {
+                ofertas.cambiarEstado(em, oferta.getId(), Estado.ENTREVISTA);
             }
         });
     }
 
     public void eliminarEntrevista(int id) {
-        Database.transactionVoid(c -> entrevistas.eliminar(c, id));
+        db.transactionVoid(em -> entrevistas.eliminar(em, id));
+    }
+
+    // ---------------- Contactos ----------------
+
+    public List<Contacto> listarContactos(String texto, Integer idEmpresa) {
+        return db.query(em -> contactos.buscar(em, texto, idEmpresa));
+    }
+
+    public Optional<Contacto> contacto(int id) {
+        return db.query(em -> contactos.buscarPorId(em, id));
+    }
+
+    public void guardarContacto(Contacto c) {
+        exigir(Validador.validar(c));
+        db.transactionVoid(em -> contactos.guardar(em, c, c.getEmpresaActual().getId()));
+    }
+
+    public void eliminarContacto(int id) {
+        db.transactionVoid(em -> contactos.eliminar(em, id));
+    }
+
+    // ---------------- Notas ----------------
+
+    public List<Nota> notasDe(int idOferta) {
+        return db.query(em -> notas.buscarPorOferta(em, idOferta));
+    }
+
+    public Optional<Nota> nota(int id) {
+        return db.query(em -> notas.buscarPorId(em, id));
+    }
+
+    public void guardarNota(int idOferta, Nota n) {
+        exigir(Validador.validar(n));
+        db.transactionVoid(em -> notas.guardar(em, n, idOferta));
+    }
+
+    public void eliminarNota(int id) {
+        db.transactionVoid(em -> notas.eliminar(em, id));
     }
 
     // ---------------- Estadísticas ----------------
 
     public Map<String, Integer> porEmpresa(OfertaFilter f) {
-        return Database.query(c -> ofertas.contarPorEmpresa(c, f));
+        return db.query(em -> ofertas.contarPorEmpresa(em, f));
     }
 
     public Map<String, Integer> porMes(OfertaFilter f) {
-        return Database.query(c -> ofertas.contarPorMes(c, f));
+        return db.query(em -> ofertas.contarPorMes(em, f));
     }
 
     public Map<String, Integer> porEstado(OfertaFilter f) {
-        return Database.query(c -> ofertas.contarPorEstado(c, f));
+        return db.query(em -> ofertas.contarPorEstado(em, f));
+    }
+
+    /** Fracción (0 a 1) de candidaturas aceptadas sobre el total del conjunto filtrado. */
+    public double tasaExito(OfertaFilter f) {
+        return tasaExito(porEstado(f));
+    }
+
+    /** Fracción (0 a 1) de cada estado sobre el total, con todos los estados presentes. */
+    public Map<Estado, Double> porcentajePorEstado(OfertaFilter f) {
+        return porcentajes(porEstado(f));
+    }
+
+    static double tasaExito(Map<String, Integer> porEstado) {
+        int total = porEstado.values().stream().mapToInt(Integer::intValue).sum();
+        return total == 0 ? 0 : porEstado.getOrDefault(Estado.ACEPTADO.name(), 0) / (double) total;
+    }
+
+    static Map<Estado, Double> porcentajes(Map<String, Integer> porEstado) {
+        int total = porEstado.values().stream().mapToInt(Integer::intValue).sum();
+        Map<Estado, Double> out = new EnumMap<>(Estado.class);
+        for (Estado e : Estado.values()) {
+            out.put(e, total == 0 ? 0 : porEstado.getOrDefault(e.name(), 0) / (double) total);
+        }
+        return out;
     }
 }
