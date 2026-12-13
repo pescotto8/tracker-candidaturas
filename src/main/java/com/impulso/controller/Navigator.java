@@ -22,7 +22,7 @@ public final class Navigator {
 
     /**
      * @param view  nombre del fichero sin extensión (p. ej. "oferta-list")
-     * @param nav   entrada del menú lateral a resaltar: "ofertas", "empresas" o "stats"
+     * @param nav   entrada del menú lateral a resaltar: "ofertas", "empresas", "contactos" o "stats"
      * @param crumb texto de la barra superior (migas de pan)
      */
     public static <T> T show(String view, String nav, String crumb) {
@@ -72,6 +72,17 @@ public final class Navigator {
         String crumb = idEmpresa == null ? "Empresas  ›  Nueva empresa" : "Empresas  ›  Editar";
         EmpresaFormController c = show("empresa-form", "empresas", crumb);
         c.cargar(idEmpresa);
+        return c;
+    }
+
+    public static ContactoListController contactos() {
+        return show("contacto-list", "contactos", "Contactos");
+    }
+
+    public static ContactoFormController formContacto(Integer idContacto) {
+        String crumb = idContacto == null ? "Contactos  ›  Nuevo contacto" : "Contactos  ›  Editar";
+        ContactoFormController c = show("contacto-form", "contactos", crumb);
+        c.cargar(idContacto);
         return c;
     }
 

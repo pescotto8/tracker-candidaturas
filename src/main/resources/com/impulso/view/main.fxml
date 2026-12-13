@@ -3,6 +3,7 @@
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.Tooltip?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
@@ -18,7 +19,9 @@
                 <Label text="impulso" styleClass="brand-name"/>
             </HBox>
             <Label text="ESPACIO DE TRABAJO" styleClass="nav-section"/>
-            <Button fx:id="navOfertas" styleClass="nav-item" maxWidth="Infinity" onAction="#irOfertas">
+            <Button fx:id="navOfertas" styleClass="nav-item" maxWidth="Infinity" onAction="#irOfertas"
+                    accessibleText="Candidaturas. Atajo Control 1">
+                <tooltip><Tooltip text="Candidaturas (Ctrl+1)"/></tooltip>
                 <graphic>
                     <HBox alignment="CENTER_LEFT" prefWidth="160">
                         <Label text="Candidaturas"/>
@@ -27,7 +30,9 @@
                     </HBox>
                 </graphic>
             </Button>
-            <Button fx:id="navEmpresas" styleClass="nav-item" maxWidth="Infinity" onAction="#irEmpresas">
+            <Button fx:id="navEmpresas" styleClass="nav-item" maxWidth="Infinity" onAction="#irEmpresas"
+                    accessibleText="Empresas. Atajo Control 2">
+                <tooltip><Tooltip text="Empresas (Ctrl+2)"/></tooltip>
                 <graphic>
                     <HBox alignment="CENTER_LEFT" prefWidth="160">
                         <Label text="Empresas"/>
@@ -36,7 +41,20 @@
                     </HBox>
                 </graphic>
             </Button>
-            <Button fx:id="navStats" styleClass="nav-item" maxWidth="Infinity" onAction="#irStats">
+            <Button fx:id="navContactos" styleClass="nav-item" maxWidth="Infinity" onAction="#irContactos"
+                    accessibleText="Contactos. Atajo Control 3">
+                <tooltip><Tooltip text="Contactos (Ctrl+3)"/></tooltip>
+                <graphic>
+                    <HBox alignment="CENTER_LEFT" prefWidth="160">
+                        <Label text="Contactos"/>
+                        <Region HBox.hgrow="ALWAYS"/>
+                        <Label fx:id="badgeContactos" styleClass="nav-badge"/>
+                    </HBox>
+                </graphic>
+            </Button>
+            <Button fx:id="navStats" styleClass="nav-item" maxWidth="Infinity" onAction="#irStats"
+                    accessibleText="Estadísticas. Atajo Control 4">
+                <tooltip><Tooltip text="Estadísticas (Ctrl+4)"/></tooltip>
                 <graphic>
                     <HBox alignment="CENTER_LEFT" prefWidth="160">
                         <Label text="Estadísticas"/>
