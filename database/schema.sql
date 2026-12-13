@@ -1,4 +1,4 @@
--- Impulso v2.0 · Esquema MySQL 8 (utf8mb4)
+-- Impulso v3.0 · Esquema MySQL 8 (utf8mb4)
 -- Uso:  mysql -u root -p < schema.sql
 
 CREATE DATABASE IF NOT EXISTS impulso
@@ -27,7 +27,6 @@ CREATE TABLE IF NOT EXISTS oferta (
     fecha_postulacion  DATE           NOT NULL,
     enlace             VARCHAR(500)   NULL,
     salario            DECIMAL(10,2)  NULL,
-    notas              TEXT           NULL,
     CONSTRAINT pk_oferta PRIMARY KEY (id),
     CONSTRAINT fk_oferta_empresa FOREIGN KEY (id_empresa)
         REFERENCES empresa (id) ON DELETE RESTRICT ON UPDATE CASCADE,
@@ -51,4 +50,30 @@ CREATE TABLE IF NOT EXISTS entrevista (
     CONSTRAINT fk_entrevista_oferta FOREIGN KEY (id_oferta)
         REFERENCES oferta (id) ON DELETE CASCADE ON UPDATE CASCADE,
     INDEX idx_entrevista_oferta (id_oferta)
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS contacto (
+    id              INT           NOT NULL AUTO_INCREMENT,
+    nombre          VARCHAR(100)  NOT NULL,
+    email           VARCHAR(150)  NOT NULL,
+    telefono        VARCHAR(30)   NULL,
+    id_empresa      INT           NOT NULL,
+    puesto          VARCHAR(100)  NULL,
+    fecha_contacto  DATE          NOT NULL,
+    notas           TEXT          NULL,
+    CONSTRAINT pk_contacto PRIMARY KEY (id),
+    CONSTRAINT fk_contacto_empresa FOREIGN KEY (id_empresa)
+        REFERENCES empresa (id) ON DELETE CASCADE ON UPDATE CASCADE,
+    INDEX idx_contacto_empresa (id_empresa)
+) ENGINE = InnoDB;
+
+CREATE TABLE IF NOT EXISTS nota (
+    id          INT   NOT NULL AUTO_INCREMENT,
+    id_oferta   INT   NOT NULL,
+    contenido   TEXT  NOT NULL,
+    fecha       DATE  NOT NULL,
+    CONSTRAINT pk_nota PRIMARY KEY (id),
+    CONSTRAINT fk_nota_oferta FOREIGN KEY (id_oferta)
+        REFERENCES oferta (id) ON DELETE CASCADE ON UPDATE CASCADE,
+    INDEX idx_nota_oferta (id_oferta)
 ) ENGINE = InnoDB;

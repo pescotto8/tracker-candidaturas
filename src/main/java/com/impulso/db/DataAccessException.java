@@ -1,12 +1,12 @@
 package com.impulso.db;
 
-/** Envuelve SQLException para que la UI no tenga que declararla. */
+/** Error de acceso a datos o de regla de negocio, con un mensaje apto para mostrar al usuario. */
 public class DataAccessException extends RuntimeException {
     public DataAccessException(String message) {
         super(message);
     }
 
-    public DataAccessException(Throwable cause) {
-        super(cause.getMessage(), cause);
+    public DataAccessException(String message, Throwable cause) {
+        super(message, cause);
     }
 }

@@ -1,6 +1,7 @@
 package com.impulso;
 
 import com.impulso.controller.Navigator;
+import com.impulso.db.Database;
 import javafx.application.Application;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
@@ -25,6 +26,11 @@ public class App extends Application {
         stage.setMinHeight(640);
         stage.setScene(scene);
         stage.show();
+    }
+
+    @Override
+    public void stop() {
+        Database.shutdown();
     }
 
     /** Sustituye la pantalla de bienvenida por la aplicación principal. */

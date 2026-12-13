@@ -4,8 +4,10 @@ import com.impulso.db.DataAccessException;
 import com.impulso.db.Database;
 import com.impulso.model.Empresa;
 import com.impulso.model.Estado;
+import com.impulso.model.Nota;
 import com.impulso.model.Oferta;
 import com.impulso.repository.EmpresaRepository;
+import com.impulso.repository.NotaRepository;
 import com.impulso.repository.OfertaRepository;
 
 import java.io.IOException;
@@ -42,7 +44,7 @@ public class CsvImporter {
     public record Resultado(int empresasNuevas, int ofertas, int omitidas) {
     }
 
-    record Fila(int linea, String empresa, Oferta oferta) {
+    record Fila(int linea, String empresa, Oferta oferta, String nota) {
     }
 
     static final String SECTOR_POR_DEFECTO = "Sin especificar";
@@ -51,41 +53,54 @@ public class CsvImporter {
     private static final DateTimeFormatter FECHA =
             DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT);
 
+    private final Database db;
     private final EmpresaRepository empresas = new EmpresaRepository();
     private final OfertaRepository ofertas = new OfertaRepository();
+    private final NotaRepository notas = new NotaRepository();
+
+    public CsvImporter() {
+        this(Database.get());
+    }
+
+    public CsvImporter(Database db) {
+        this.db = db;
+    }
 
     public Resultado importar(Path csv) {
         List<Fila> filas = leer(csv);
         if (filas.isEmpty()) {
             throw new DataAccessException("El CSV no contiene datos.");
         }
-        return Database.transaction(c -> {
-            Map<String, Integer> idPorNombre = new HashMap<>();
+        return db.transaction(em -> {
+            Map<String, Empresa> porNombre = new HashMap<>();
             int nuevas = 0;
             int importadas = 0;
             int omitidas = 0;
             for (Fila fila : filas) {
                 String nombre = fila.empresa();
-                Integer idEmpresa = idPorNombre.get(nombre.toLowerCase());
-                if (idEmpresa == null) {
-                    var existente = empresas.buscarPorNombre(c, nombre);
+                Empresa empresa = porNombre.get(nombre.toLowerCase());
+                if (empresa == null) {
+                    var existente = empresas.buscarPorNombre(em, nombre);
                     if (existente.isPresent()) {
-                        idEmpresa = existente.get().getId();
+                        empresa = existente.get();
                     } else {
-                        Empresa e = new Empresa(0, nombre, SECTOR_POR_DEFECTO, null, LocalDate.now());
-                        comprobar(fila.linea(), Validador.validar(e));
-                        idEmpresa = empresas.insertar(c, e);
+                        Empresa nueva = new Empresa(0, nombre, SECTOR_POR_DEFECTO, null, LocalDate.now());
+                        comprobar(fila.linea(), Validador.validar(nueva));
+                        empresa = empresas.guardar(em, nueva);
                         nuevas++;
                     }
-                    idPorNombre.put(nombre.toLowerCase(), idEmpresa);
+                    porNombre.put(nombre.toLowerCase(), empresa);
                 }
                 Oferta o = fila.oferta();
-                o.setIdEmpresa(idEmpresa);
+                o.setIdEmpresa(empresa.getId());
                 comprobar(fila.linea(), Validador.validar(o));
-                if (ofertas.existe(c, idEmpresa, o.getTitulo(), o.getFechaPostulacion())) {
+                if (ofertas.existe(em, empresa.getId(), o.getTitulo(), o.getFechaPostulacion())) {
                     omitidas++;
                 } else {
-                    ofertas.insertar(c, o);
+                    Oferta guardada = ofertas.guardar(em, o);
+                    if (fila.nota() != null) {
+                        notas.guardar(em, new Nota(fila.nota(), o.getFechaPostulacion()), guardada.getId());
+                    }
                     importadas++;
                 }
             }
@@ -135,8 +150,8 @@ public class CsvImporter {
         o.setEstado(parsearEstado(campos[3]));
         o.setFechaPostulacion(parsearFecha(campos[4]));
         o.setEnlace(campos[5].isBlank() ? null : campos[5].trim());
-        o.setNotas(campos[6].isBlank() ? null : campos[6].trim());
-        return new Fila(linea, empresa, o);
+        String nota = campos[6].isBlank() ? null : campos[6].trim();
+        return new Fila(linea, empresa, o, nota);
     }
 
     private static Estado parsearEstado(String texto) {

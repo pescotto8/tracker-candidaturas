@@ -1,127 +1,89 @@
 package com.impulso.repository;
 
 import com.impulso.model.Empresa;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Tuple;
 
-import java.sql.Connection;
-import java.sql.Date;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** CRUD de empresas con JDBC. Todas las operaciones reciben la conexión (para poder usar transacciones). */
+/** Consultas JPQL y operaciones de persistencia de empresas. */
 public class EmpresaRepository {
 
-    // LEFT JOIN para contar las candidaturas asociadas a cada empresa.
-    private static final String SELECT_CON_CONTEO =
-            "SELECT e.id, e.nombre, e.sector, e.web, e.fecha_registro, COUNT(o.id) AS num " +
-            "FROM empresa e LEFT JOIN oferta o ON o.id_empresa = e.id ";
+    private static final String CON_CONTEO =
+            "select e as empresa, count(o) as num from Empresa e left join e.ofertas o ";
 
-    private static final String GROUP_ORDER =
-            "GROUP BY e.id, e.nombre, e.sector, e.web, e.fecha_registro ORDER BY e.fecha_registro, e.id";
-
-    public List<Empresa> buscar(Connection c, String texto) throws SQLException {
+    public List<Empresa> buscar(EntityManager em, String texto) {
         boolean hayTexto = texto != null && !texto.isBlank();
-        String sql = SELECT_CON_CONTEO +
-                (hayTexto ? "WHERE e.nombre LIKE ? OR e.sector LIKE ? OR e.web LIKE ? " : "") +
-                GROUP_ORDER;
-        try (PreparedStatement ps = c.prepareStatement(sql)) {
-            if (hayTexto) {
-                String like = "%" + texto.trim() + "%";
-                ps.setString(1, like);
-                ps.setString(2, like);
-                ps.setString(3, like);
-            }
-            List<Empresa> out = new ArrayList<>();
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    out.add(map(rs));
-                }
-            }
-            return out;
+        String jpql = CON_CONTEO
+                + (hayTexto ? "where lower(e.nombre) like :t or lower(e.sector) like :t or lower(e.web) like :t " : "")
+                + "group by e order by e.fechaRegistro, e.id";
+        var query = em.createQuery(jpql, Tuple.class);
+        if (hayTexto) {
+            query.setParameter("t", "%" + texto.trim().toLowerCase() + "%");
+        }
+        return mapear(query.getResultList());
+    }
+
+    public Optional<Empresa> buscarPorId(EntityManager em, int id) {
+        var filas = em.createQuery(CON_CONTEO + "where e.id = :id group by e", Tuple.class)
+                .setParameter("id", id)
+                .getResultList();
+        return mapear(filas).stream().findFirst();
+    }
+
+    public Optional<Empresa> buscarPorNombre(EntityManager em, String nombre) {
+        var filas = em.createQuery(CON_CONTEO + "where lower(e.nombre) = :n group by e", Tuple.class)
+                .setParameter("n", nombre.trim().toLowerCase())
+                .getResultList();
+        return mapear(filas).stream().findFirst();
+    }
+
+    /** Indica si otra empresa distinta de {@code idActual} ya usa ese nombre. */
+    public boolean existeNombre(EntityManager em, String nombre, int idActual) {
+        Long n = em.createQuery("select count(e) from Empresa e where lower(e.nombre) = :n and e.id <> :id", Long.class)
+                .setParameter("n", nombre.trim().toLowerCase())
+                .setParameter("id", idActual)
+                .getSingleResult();
+        return n > 0;
+    }
+
+    /** Inserta o actualiza según tenga identificador, y devuelve la entidad gestionada. */
+    public Empresa guardar(EntityManager em, Empresa e) {
+        normalizar(e);
+        if (e.getId() == 0) {
+            em.persist(e);
+            return e;
+        }
+        return em.merge(e);
+    }
+
+    /** Borra la empresa; la cascada elimina sus ofertas (con entrevistas y notas) y sus contactos. */
+    public void eliminar(EntityManager em, int id) {
+        Empresa e = em.find(Empresa.class, id);
+        if (e != null) {
+            em.remove(e);
         }
     }
 
-    public Optional<Empresa> buscarPorId(Connection c, int id) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(SELECT_CON_CONTEO + "WHERE e.id = ? " + GROUP_ORDER)) {
-            ps.setInt(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
-            }
-        }
-    }
-
-    public Optional<Empresa> buscarPorNombre(Connection c, String nombre) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(SELECT_CON_CONTEO + "WHERE LOWER(e.nombre) = LOWER(?) " + GROUP_ORDER)) {
-            ps.setString(1, nombre.trim());
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
-            }
-        }
-    }
-
-    public int insertar(Connection c, Empresa e) throws SQLException {
-        String sql = "INSERT INTO empresa (nombre, sector, web, fecha_registro) VALUES (?, ?, ?, ?)";
-        try (PreparedStatement ps = c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            ps.setString(1, e.getNombre().trim());
-            ps.setString(2, e.getSector().trim());
-            ps.setString(3, vacioANull(e.getWeb()));
-            ps.setDate(4, Date.valueOf(e.getFechaRegistro()));
-            ps.executeUpdate();
-            try (ResultSet keys = ps.getGeneratedKeys()) {
-                keys.next();
-                int id = keys.getInt(1);
-                e.setId(id);
-                return id;
-            }
-        }
-    }
-
-    public boolean actualizar(Connection c, Empresa e) throws SQLException {
-        String sql = "UPDATE empresa SET nombre = ?, sector = ?, web = ?, fecha_registro = ? WHERE id = ?";
-        try (PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, e.getNombre().trim());
-            ps.setString(2, e.getSector().trim());
-            ps.setString(3, vacioANull(e.getWeb()));
-            ps.setDate(4, Date.valueOf(e.getFechaRegistro()));
-            ps.setInt(5, e.getId());
-            return ps.executeUpdate() > 0;
-        }
-    }
-
-    public boolean eliminar(Connection c, int id) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("DELETE FROM empresa WHERE id = ?")) {
-            ps.setInt(1, id);
-            return ps.executeUpdate() > 0;
-        }
-    }
-
-    public boolean existeNombre(Connection c, String nombre, int excluirId) throws SQLException {
-        String sql = "SELECT 1 FROM empresa WHERE LOWER(nombre) = LOWER(?) AND id <> ?";
-        try (PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setString(1, nombre.trim());
-            ps.setInt(2, excluirId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        }
-    }
-
-    private static Empresa map(ResultSet rs) throws SQLException {
-        Empresa e = new Empresa(
-                rs.getInt("id"),
-                rs.getString("nombre"),
-                rs.getString("sector"),
-                rs.getString("web"),
-                rs.getDate("fecha_registro").toLocalDate());
-        e.setNumCandidaturas(rs.getInt("num"));
-        return e;
+    private static void normalizar(Empresa e) {
+        e.setNombre(e.getNombre().trim());
+        e.setSector(e.getSector().trim());
+        e.setWeb(vacioANull(e.getWeb()));
     }
 
     static String vacioANull(String s) {
         return s == null || s.isBlank() ? null : s.trim();
+    }
+
+    private static List<Empresa> mapear(List<Tuple> filas) {
+        List<Empresa> out = new ArrayList<>();
+        for (Tuple t : filas) {
+            Empresa e = t.get("empresa", Empresa.class);
+            e.setNumCandidaturas(t.get("num", Long.class).intValue());
+            out.add(e);
+        }
+        return out;
     }
 }

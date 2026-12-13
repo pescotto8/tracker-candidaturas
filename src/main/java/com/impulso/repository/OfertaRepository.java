@@ -1,16 +1,19 @@
 package com.impulso.repository;
 
+import com.impulso.db.DataAccessException;
+import com.impulso.model.Empresa;
 import com.impulso.model.Estado;
 import com.impulso.model.Oferta;
 import com.impulso.model.OfertaFilter;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Tuple;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Join;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 
-import java.sql.Connection;
-import java.sql.Date;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
-import java.sql.Types;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -18,253 +21,188 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/** CRUD, filtros combinables y estadísticas de ofertas (JOIN con empresa). */
+/**
+ * Persistencia de ofertas. Los filtros combinables se construyen con la Criteria API;
+ * el resto de consultas usan JPQL.
+ */
 public class OfertaRepository {
 
-    private static final String SELECT =
-            "SELECT o.id, o.id_empresa, o.titulo, o.descripcion, o.estado, o.fecha_postulacion, " +
-            "o.enlace, o.salario, o.notas, e.nombre AS empresa_nombre, e.sector AS empresa_sector, " +
-            "e.web AS empresa_web " +
-            "FROM oferta o INNER JOIN empresa e ON e.id = o.id_empresa ";
-
-    private static final String COUNT =
-            "SELECT COUNT(*) FROM oferta o INNER JOIN empresa e ON e.id = o.id_empresa ";
-
-    /** Construye el WHERE dinámico; devuelve los parámetros en orden. */
-    private String where(OfertaFilter f, List<Object> params) {
-        List<String> conds = new ArrayList<>();
+    /** Predicados dinámicos: cualquier campo del filtro a null se ignora. */
+    private List<Predicate> predicados(CriteriaBuilder cb, Root<Oferta> o, Join<Oferta, Empresa> e, OfertaFilter f) {
+        List<Predicate> out = new ArrayList<>();
         if (f.texto != null && !f.texto.isBlank()) {
             String t = f.texto.trim();
-            String like = "%" + t + "%";
-            if (t.matches("\\d+")) {
-                conds.add("(o.titulo LIKE ? OR e.nombre LIKE ? OR o.id = ?)");
-                params.add(like);
-                params.add(like);
-                params.add(Integer.valueOf(t));
-            } else {
-                conds.add("(o.titulo LIKE ? OR e.nombre LIKE ?)");
-                params.add(like);
-                params.add(like);
+            String like = "%" + t.toLowerCase() + "%";
+            Predicate porTexto = cb.or(
+                    cb.like(cb.lower(o.get("titulo")), like),
+                    cb.like(cb.lower(e.get("nombre")), like));
+            if (t.matches("\\d{1,9}")) {
+                porTexto = cb.or(porTexto, cb.equal(o.get("id"), Integer.valueOf(t)));
             }
+            out.add(porTexto);
         }
         if (f.idEmpresa != null) {
-            conds.add("o.id_empresa = ?");
-            params.add(f.idEmpresa);
+            out.add(cb.equal(e.get("id"), f.idEmpresa));
         }
         if (f.estado != null) {
-            conds.add("o.estado = ?");
-            params.add(f.estado.name());
+            out.add(cb.equal(o.get("estado"), f.estado));
         }
         if (f.desde != null) {
-            conds.add("o.fecha_postulacion >= ?");
-            params.add(Date.valueOf(f.desde));
+            out.add(cb.greaterThanOrEqualTo(o.<LocalDate>get("fechaPostulacion"), f.desde));
         }
         if (f.hasta != null) {
-            conds.add("o.fecha_postulacion <= ?");
-            params.add(Date.valueOf(f.hasta));
+            out.add(cb.lessThanOrEqualTo(o.<LocalDate>get("fechaPostulacion"), f.hasta));
         }
         if (f.salarioMin != null) {
-            conds.add("o.salario >= ?");
-            params.add(f.salarioMin);
+            out.add(cb.greaterThanOrEqualTo(o.<Double>get("salario"), f.salarioMin));
         }
         if (f.salarioMax != null) {
-            conds.add("o.salario <= ?");
-            params.add(f.salarioMax);
+            out.add(cb.lessThanOrEqualTo(o.<Double>get("salario"), f.salarioMax));
         }
-        return conds.isEmpty() ? "" : "WHERE " + String.join(" AND ", conds) + " ";
+        return out;
     }
 
-    private static void bind(PreparedStatement ps, List<Object> params) throws SQLException {
-        for (int i = 0; i < params.size(); i++) {
-            ps.setObject(i + 1, params.get(i));
-        }
-    }
-
-    public int contar(Connection c, OfertaFilter f) throws SQLException {
-        List<Object> params = new ArrayList<>();
-        String sql = COUNT + where(f, params);
-        try (PreparedStatement ps = c.prepareStatement(sql)) {
-            bind(ps, params);
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                return rs.getInt(1);
-            }
-        }
+    public int contar(EntityManager em, OfertaFilter f) {
+        CriteriaBuilder cb = em.getCriteriaBuilder();
+        CriteriaQuery<Long> cq = cb.createQuery(Long.class);
+        Root<Oferta> o = cq.from(Oferta.class);
+        Join<Oferta, Empresa> e = o.join("empresa");
+        cq.select(cb.count(o)).where(predicados(cb, o, e, f).toArray(new Predicate[0]));
+        return em.createQuery(cq).getSingleResult().intValue();
     }
 
     /** Página de resultados, más recientes primero. */
-    public List<Oferta> buscar(Connection c, OfertaFilter f, int limit, int offset) throws SQLException {
-        List<Object> params = new ArrayList<>();
-        String sql = SELECT + where(f, params) + "ORDER BY o.fecha_postulacion DESC, o.id DESC LIMIT ? OFFSET ?";
-        params.add(limit);
-        params.add(offset);
-        try (PreparedStatement ps = c.prepareStatement(sql)) {
-            bind(ps, params);
-            List<Oferta> out = new ArrayList<>();
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    out.add(map(rs));
-                }
-            }
-            return out;
-        }
+    public List<Oferta> buscar(EntityManager em, OfertaFilter f, int limit, int offset) {
+        CriteriaBuilder cb = em.getCriteriaBuilder();
+        CriteriaQuery<Oferta> cq = cb.createQuery(Oferta.class);
+        Root<Oferta> o = cq.from(Oferta.class);
+        Join<Oferta, Empresa> e = o.join("empresa");
+        cq.select(o)
+          .where(predicados(cb, o, e, f).toArray(new Predicate[0]))
+          .orderBy(cb.desc(o.get("fechaPostulacion")), cb.desc(o.get("id")));
+        return em.createQuery(cq).setFirstResult(offset).setMaxResults(limit).getResultList();
+    }
+
+    public int total(EntityManager em) {
+        return em.createQuery("select count(o) from Oferta o", Long.class).getSingleResult().intValue();
     }
 
     /** Indica si la empresa ya tiene una candidatura con ese título y esa fecha de postulación. */
-    public boolean existe(Connection c, int idEmpresa, String titulo, LocalDate fechaPostulacion) throws SQLException {
-        String sql = "SELECT COUNT(*) FROM oferta WHERE id_empresa = ? AND LOWER(titulo) = LOWER(?) AND fecha_postulacion = ?";
-        try (PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setInt(1, idEmpresa);
-            ps.setString(2, titulo.trim());
-            ps.setDate(3, Date.valueOf(fechaPostulacion));
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                return rs.getInt(1) > 0;
-            }
+    public boolean existe(EntityManager em, int idEmpresa, String titulo, LocalDate fechaPostulacion) {
+        Long n = em.createQuery("select count(o) from Oferta o where o.empresa.id = :emp "
+                        + "and lower(o.titulo) = :titulo and o.fechaPostulacion = :fecha", Long.class)
+                .setParameter("emp", idEmpresa)
+                .setParameter("titulo", titulo.trim().toLowerCase())
+                .setParameter("fecha", fechaPostulacion)
+                .getSingleResult();
+        return n > 0;
+    }
+
+    public Optional<Oferta> buscarPorId(EntityManager em, int id) {
+        return Optional.ofNullable(em.find(Oferta.class, id));
+    }
+
+    public List<Oferta> buscarPorEmpresa(EntityManager em, int idEmpresa) {
+        return em.createQuery("select o from Oferta o join fetch o.empresa where o.empresa.id = :id order by o.id desc",
+                        Oferta.class)
+                .setParameter("id", idEmpresa)
+                .getResultList();
+    }
+
+    /** Inserta o actualiza; la empresa se resuelve por su identificador. */
+    public Oferta guardar(EntityManager em, Oferta o) {
+        o.setEmpresa(Referencias.empresa(em, o.getIdEmpresa()));
+        o.setTitulo(o.getTitulo().trim());
+        o.setDescripcion(EmpresaRepository.vacioANull(o.getDescripcion()));
+        o.setEnlace(EmpresaRepository.vacioANull(o.getEnlace()));
+        if (o.getId() == 0) {
+            em.persist(o);
+            return o;
+        }
+        Oferta actual = em.find(Oferta.class, o.getId());
+        if (actual == null) {
+            throw new DataAccessException("La candidatura ya no existe.");
+        }
+        actual.setEmpresa(o.getEmpresa());
+        actual.setTitulo(o.getTitulo());
+        actual.setDescripcion(o.getDescripcion());
+        actual.setEstado(o.getEstado());
+        actual.setFechaPostulacion(o.getFechaPostulacion());
+        actual.setEnlace(o.getEnlace());
+        actual.setSalario(o.getSalario());
+        return actual;
+    }
+
+    public void cambiarEstado(EntityManager em, int idOferta, Estado estado) {
+        Oferta o = Referencias.oferta(em, idOferta);
+        o.setEstado(estado);
+    }
+
+    public void eliminar(EntityManager em, int id) {
+        Oferta o = em.find(Oferta.class, id);
+        if (o != null) {
+            o.getEmpresa().getOfertas().remove(o);
+            em.remove(o);
         }
     }
 
-    public Optional<Oferta> buscarPorId(Connection c, int id) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(SELECT + "WHERE o.id = ?")) {
-            ps.setInt(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
-            }
+    // ---------- Estadísticas (agrupaciones sobre el mismo filtro que el listado) ----------
+
+    /** Candidaturas por empresa, de más a menos. */
+    public Map<String, Integer> contarPorEmpresa(EntityManager em, OfertaFilter f) {
+        CriteriaBuilder cb = em.getCriteriaBuilder();
+        CriteriaQuery<Tuple> cq = cb.createTupleQuery();
+        Root<Oferta> o = cq.from(Oferta.class);
+        Join<Oferta, Empresa> e = o.join("empresa");
+        Expression<Long> n = cb.count(o);
+        cq.multiselect(e.<String>get("nombre").alias("k"), n.alias("n"))
+          .where(predicados(cb, o, e, f).toArray(new Predicate[0]))
+          .groupBy(e.get("id"), e.get("nombre"))
+          .orderBy(cb.desc(n), cb.asc(e.get("nombre")));
+        return mapa(em.createQuery(cq).getResultList());
+    }
+
+    /** Candidaturas por mes de postulación, con clave «yyyy-MM» y orden cronológico. */
+    public Map<String, Integer> contarPorMes(EntityManager em, OfertaFilter f) {
+        CriteriaBuilder cb = em.getCriteriaBuilder();
+        CriteriaQuery<Tuple> cq = cb.createTupleQuery();
+        Root<Oferta> o = cq.from(Oferta.class);
+        Join<Oferta, Empresa> e = o.join("empresa");
+        Expression<Integer> anio = cb.function("year", Integer.class, o.get("fechaPostulacion"));
+        Expression<Integer> mes = cb.function("month", Integer.class, o.get("fechaPostulacion"));
+        cq.multiselect(anio.alias("anio"), mes.alias("mes"), cb.count(o).alias("n"))
+          .where(predicados(cb, o, e, f).toArray(new Predicate[0]))
+          .groupBy(anio, mes)
+          .orderBy(cb.asc(anio), cb.asc(mes));
+        Map<String, Integer> out = new LinkedHashMap<>();
+        for (Tuple t : em.createQuery(cq).getResultList()) {
+            out.put(String.format("%04d-%02d", t.get("anio", Integer.class), t.get("mes", Integer.class)),
+                    t.get("n", Long.class).intValue());
         }
+        return out;
     }
 
-    public List<Oferta> buscarPorEmpresa(Connection c, int idEmpresa) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(SELECT + "WHERE o.id_empresa = ? ORDER BY o.id DESC")) {
-            ps.setInt(1, idEmpresa);
-            List<Oferta> out = new ArrayList<>();
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    out.add(map(rs));
-                }
-            }
-            return out;
+    /** Candidaturas por estado; la clave es el nombre del enum. */
+    public Map<String, Integer> contarPorEstado(EntityManager em, OfertaFilter f) {
+        CriteriaBuilder cb = em.getCriteriaBuilder();
+        CriteriaQuery<Tuple> cq = cb.createTupleQuery();
+        Root<Oferta> o = cq.from(Oferta.class);
+        Join<Oferta, Empresa> e = o.join("empresa");
+        cq.multiselect(o.<Estado>get("estado").alias("k"), cb.count(o).alias("n"))
+          .where(predicados(cb, o, e, f).toArray(new Predicate[0]))
+          .groupBy(o.get("estado"));
+        Map<String, Integer> out = new LinkedHashMap<>();
+        for (Tuple t : em.createQuery(cq).getResultList()) {
+            out.put(t.get("k", Estado.class).name(), t.get("n", Long.class).intValue());
         }
+        return out;
     }
 
-    public int insertar(Connection c, Oferta o) throws SQLException {
-        String sql = "INSERT INTO oferta (id_empresa, titulo, descripcion, estado, fecha_postulacion, enlace, salario, notas) " +
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-        try (PreparedStatement ps = c.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            bindOferta(ps, o);
-            ps.executeUpdate();
-            try (ResultSet keys = ps.getGeneratedKeys()) {
-                keys.next();
-                o.setId(keys.getInt(1));
-                return o.getId();
-            }
+    private static Map<String, Integer> mapa(List<Tuple> filas) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        for (Tuple t : filas) {
+            out.put(t.get("k", String.class), t.get("n", Long.class).intValue());
         }
-    }
-
-    public boolean actualizar(Connection c, Oferta o) throws SQLException {
-        String sql = "UPDATE oferta SET id_empresa = ?, titulo = ?, descripcion = ?, estado = ?, " +
-                     "fecha_postulacion = ?, enlace = ?, salario = ?, notas = ? WHERE id = ?";
-        try (PreparedStatement ps = c.prepareStatement(sql)) {
-            bindOferta(ps, o);
-            ps.setInt(9, o.getId());
-            return ps.executeUpdate() > 0;
-        }
-    }
-
-    public boolean cambiarEstado(Connection c, int id, Estado estado) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("UPDATE oferta SET estado = ? WHERE id = ?")) {
-            ps.setString(1, estado.name());
-            ps.setInt(2, id);
-            return ps.executeUpdate() > 0;
-        }
-    }
-
-    public boolean eliminar(Connection c, int id) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("DELETE FROM oferta WHERE id = ?")) {
-            ps.setInt(1, id);
-            return ps.executeUpdate() > 0;
-        }
-    }
-
-    public int eliminarPorEmpresa(Connection c, int idEmpresa) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement("DELETE FROM oferta WHERE id_empresa = ?")) {
-            ps.setInt(1, idEmpresa);
-            return ps.executeUpdate();
-        }
-    }
-
-    public int total(Connection c) throws SQLException {
-        return contar(c, OfertaFilter.vacio());
-    }
-
-    // ---------- Estadísticas (GROUP BY + JOIN) ----------
-
-    public Map<String, Integer> contarPorEmpresa(Connection c, OfertaFilter f) throws SQLException {
-        List<Object> params = new ArrayList<>();
-        String sql = "SELECT e.nombre AS k, COUNT(*) AS n FROM oferta o INNER JOIN empresa e ON e.id = o.id_empresa " +
-                     where(f, params) + "GROUP BY e.id, e.nombre ORDER BY n DESC, e.nombre";
-        return agrupar(c, sql, params);
-    }
-
-    public Map<String, Integer> contarPorMes(Connection c, OfertaFilter f) throws SQLException {
-        List<Object> params = new ArrayList<>();
-        String sql = "SELECT DATE_FORMAT(o.fecha_postulacion, '%Y-%m') AS k, COUNT(*) AS n " +
-                     "FROM oferta o INNER JOIN empresa e ON e.id = o.id_empresa " +
-                     where(f, params) + "GROUP BY k ORDER BY k";
-        return agrupar(c, sql, params);
-    }
-
-    public Map<String, Integer> contarPorEstado(Connection c, OfertaFilter f) throws SQLException {
-        List<Object> params = new ArrayList<>();
-        String sql = "SELECT o.estado AS k, COUNT(*) AS n FROM oferta o INNER JOIN empresa e ON e.id = o.id_empresa " +
-                     where(f, params) + "GROUP BY o.estado";
-        return agrupar(c, sql, params);
-    }
-
-    private static Map<String, Integer> agrupar(Connection c, String sql, List<Object> params) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(sql)) {
-            bind(ps, params);
-            Map<String, Integer> out = new LinkedHashMap<>();
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    out.put(rs.getString("k"), rs.getInt("n"));
-                }
-            }
-            return out;
-        }
-    }
-
-    // ---------- helpers ----------
-
-    private static void bindOferta(PreparedStatement ps, Oferta o) throws SQLException {
-        ps.setInt(1, o.getIdEmpresa());
-        ps.setString(2, o.getTitulo().trim());
-        ps.setString(3, EmpresaRepository.vacioANull(o.getDescripcion()));
-        ps.setString(4, o.getEstado().name());
-        ps.setDate(5, Date.valueOf(o.getFechaPostulacion()));
-        ps.setString(6, EmpresaRepository.vacioANull(o.getEnlace()));
-        if (o.getSalario() == null) {
-            ps.setNull(7, Types.DECIMAL);
-        } else {
-            ps.setDouble(7, o.getSalario());
-        }
-        ps.setString(8, EmpresaRepository.vacioANull(o.getNotas()));
-    }
-
-    private static Oferta map(ResultSet rs) throws SQLException {
-        Oferta o = new Oferta();
-        o.setId(rs.getInt("id"));
-        o.setIdEmpresa(rs.getInt("id_empresa"));
-        o.setTitulo(rs.getString("titulo"));
-        o.setDescripcion(rs.getString("descripcion"));
-        o.setEstado(Estado.valueOf(rs.getString("estado")));
-        o.setFechaPostulacion(rs.getDate("fecha_postulacion").toLocalDate());
-        o.setEnlace(rs.getString("enlace"));
-        double sal = rs.getDouble("salario");
-        o.setSalario(rs.wasNull() ? null : sal);
-        o.setNotas(rs.getString("notas"));
-        o.setEmpresaNombre(rs.getString("empresa_nombre"));
-        o.setEmpresaSector(rs.getString("empresa_sector"));
-        o.setEmpresaWeb(rs.getString("empresa_web"));
-        return o;
+        return out;
     }
 }

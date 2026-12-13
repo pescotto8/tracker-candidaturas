@@ -53,13 +53,16 @@ public class OfertaFormController {
                 lblSubtitulo.setText("Registra una nueva oportunidad y empieza a seguir su evolución.");
                 cmbEstado.setValue(Estado.PENDIENTE);
                 dpFecha.setValue(LocalDate.now());
-                lblNotas.setText("Notas iniciales");
+                lblNotas.setText("Nota inicial");
                 return;
             }
             oferta = service.oferta(idOferta).orElseThrow(() -> new DataAccessException("La candidatura no existe."));
             lblTitulo.setText("Editar candidatura");
             lblSubtitulo.setText(oferta.getTitulo() + " · " + oferta.getEmpresaNombre() + " · Referencia #" + oferta.getId());
-            lblNotas.setText("Notas de seguimiento");
+            lblNotas.setVisible(false);
+            lblNotas.setManaged(false);
+            txtNotas.setVisible(false);
+            txtNotas.setManaged(false);
             txtTitulo.setText(oferta.getTitulo());
             cmbEmpresa.getItems().stream().filter(e -> e.getId() == oferta.getIdEmpresa())
                     .findFirst().ifPresent(cmbEmpresa::setValue);
@@ -68,7 +71,6 @@ public class OfertaFormController {
             txtSalario.setText(oferta.getSalario() == null ? "" : Fmt.money(oferta.getSalario()).replace(" €", ""));
             txtEnlace.setText(oferta.getEnlace() == null ? "" : oferta.getEnlace());
             txtDescripcion.setText(oferta.getDescripcion() == null ? "" : oferta.getDescripcion());
-            txtNotas.setText(oferta.getNotas() == null ? "" : oferta.getNotas());
         } catch (DataAccessException e) {
             Dialogs.error("No se pudo cargar el formulario", e.getMessage());
             Navigator.ofertas();
@@ -84,7 +86,6 @@ public class OfertaFormController {
         o.setEstado(cmbEstado.getValue());
         o.setEnlace(txtEnlace.getText());
         o.setDescripcion(txtDescripcion.getText());
-        o.setNotas(txtNotas.getText());
 
         // El texto del DatePicker se parsea a mano para detectar fechas mal escritas.
         String textoFecha = dpFecha.getEditor().getText();
@@ -104,7 +105,7 @@ public class OfertaFormController {
 
         try {
             boolean nueva = o.getId() == 0;
-            service.guardarOferta(o);
+            service.guardarOferta(o, nueva ? txtNotas.getText() : null);
             if (nueva) {
                 Navigator.ofertas();
             } else {

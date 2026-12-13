@@ -88,7 +88,12 @@ public class OfertaDetailController {
             linkOferta.setText(hayEnlace ? oferta.getEnlace().replaceFirst("(?i)^https?://", "") : "—");
             linkOferta.setDisable(!hayEnlace);
             lblDescripcion.setText(vacio(oferta.getDescripcion(), "Sin descripción."));
-            lblNotas.setText(vacio(oferta.getNotas(), "Sin notas."));
+            lblNotas.setText(service.notasDe(oferta.getId()).stream()
+                    .map(n -> Fmt.fecha(n.getFecha()) + " · " + n.getContenido())
+                    .collect(java.util.stream.Collectors.joining("\n")));
+            if (lblNotas.getText().isEmpty()) {
+                lblNotas.setText("Sin notas.");
+            }
 
             if (emp != null) {
                 lblEmpIniciales.setText(emp.getIniciales());
