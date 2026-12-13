@@ -19,6 +19,7 @@
         <mockito.version>5.20.0</mockito.version>
         <bytebuddy.version>1.18.17</bytebuddy.version>
         <h2.version>2.5.252</h2.version>
+        <ollama4j.version>1.1.7</ollama4j.version>
     </properties>
 
     <dependencyManagement>
@@ -51,6 +52,11 @@
             <groupId>org.hibernate.orm</groupId>
             <artifactId>hibernate-core</artifactId>
             <version>${hibernate.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.github.ollama4j</groupId>
+            <artifactId>ollama4j</artifactId>
+            <version>${ollama4j.version}</version>
         </dependency>
         <dependency>
             <groupId>com.mysql</groupId>

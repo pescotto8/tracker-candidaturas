@@ -4,6 +4,8 @@
 <?import javafx.scene.control.ComboBox?>
 <?import javafx.scene.control.Hyperlink?>
 <?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.TextArea?>
 <?import javafx.scene.control.ScrollPane?>
 <?import javafx.scene.control.TableColumn?>
 <?import javafx.scene.control.TableView?>
@@ -23,6 +25,8 @@
                 <Label fx:id="lblSubtitulo" styleClass="muted"/>
             </VBox>
             <Region HBox.hgrow="ALWAYS"/>
+            <Button fx:id="btnIA" text="✨  Asistente IA" styleClass="btn-ia" onAction="#asistenteIA"
+                    accessibleText="Asistente IA: generar carta de presentación"/>
             <Button text="← Volver al listado" styleClass="btn-secondary" onAction="#volver"/>
             <Button text="✎  Editar" styleClass="btn-secondary" onAction="#editar"/>
             <Button text="Eliminar" styleClass="btn-danger" onAction="#eliminar"/>
@@ -89,8 +93,18 @@
             </VBox>
 
             <VBox styleClass="card" spacing="10" GridPane.columnIndex="1" GridPane.rowIndex="1">
-                <Label text="Notas" styleClass="h3"/>
-                <Label fx:id="lblNotas" wrapText="true" styleClass="body"/>
+                <Label fx:id="lblNotasTitulo" styleClass="h3"/>
+                <ListView fx:id="listaNotas" styleClass="notas-lista" focusTraversable="true"
+                          accessibleText="Notas de la candidatura"/>
+                <Label fx:id="lblNotaModo" text="Nueva nota" styleClass="field-label"/>
+                <TextArea fx:id="txtNota" prefRowCount="3" wrapText="true"
+                          promptText="Escribe una nota de seguimiento…" accessibleText="Contenido de la nota"/>
+                <Label fx:id="lblNotaError" styleClass="error-text" wrapText="true" managed="false" visible="false"/>
+                <HBox spacing="10" alignment="CENTER_RIGHT">
+                    <Button fx:id="btnCancelarNota" text="Cancelar edición" styleClass="btn-secondary"
+                            onAction="#cancelarNota" managed="false" visible="false"/>
+                    <Button fx:id="btnGuardarNota" text="Añadir nota" styleClass="btn-primary" onAction="#guardarNota"/>
+                </HBox>
             </VBox>
         </GridPane>
     </VBox>

@@ -9,3 +9,8 @@ ui.pageSize=7
 
 # Carpeta y archivo que propone el selector al importar el CSV
 import.csv=data/candidaturas_prueba.csv
+
+# Asistente IA local (Ollama)
+ollama.host=http://localhost:11434
+ollama.model=llama3.2
+ollama.timeout=120

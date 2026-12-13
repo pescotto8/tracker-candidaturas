@@ -229,12 +229,14 @@ public class ImpulsoService {
         return porcentajes(porEstado(f));
     }
 
-    static double tasaExito(Map<String, Integer> porEstado) {
+    /** Fracción (0 a 1) de aceptadas sobre el total de un reparto por estado. */
+    public static double tasaExito(Map<String, Integer> porEstado) {
         int total = porEstado.values().stream().mapToInt(Integer::intValue).sum();
         return total == 0 ? 0 : porEstado.getOrDefault(Estado.ACEPTADO.name(), 0) / (double) total;
     }
 
-    static Map<Estado, Double> porcentajes(Map<String, Integer> porEstado) {
+    /** Fracción (0 a 1) de cada estado sobre el total de un reparto por estado. */
+    public static Map<Estado, Double> porcentajes(Map<String, Integer> porEstado) {
         int total = porEstado.values().stream().mapToInt(Integer::intValue).sum();
         Map<Estado, Double> out = new EnumMap<>(Estado.class);
         for (Estado e : Estado.values()) {
