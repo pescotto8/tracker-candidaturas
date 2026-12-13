@@ -15,3 +15,18 @@ Código generado con ayuda de Claude (Anthropic) y revisado por el equipo. Cada 
 | docs/readme-v2 | Pablo y David | README y tabla de contribuciones |
 
 Después: vídeo de la aplicación y tag `v2.0` en `main`.
+
+
+# Tareas v3.0 (Hibernate + JavaFX avanzado + IA local)
+
+Código generado con ayuda de Claude (Anthropic) y revisado por el equipo (ver AGENTS.md).
+
+| Rama | Responsable | Contenido |
+|------|-------------|-----------|
+| feature/v3-hibernate | Pablo | Hibernate, `persistence.xml`, esquema con contacto y nota, entidades JPA, repositorios JPQL y Criteria, servicio, importador y tests con H2 y Mockito |
+| feature/v3-navegacion | David | Menú con Contactos, atajos de teclado, foco visible y estilos |
+| feature/v3-contactos | David | Listado y formulario de contactos (`ObservableList`, `FilteredList` enlazada) |
+| feature/v3-notas-asistente-ia | David | Estadísticas con los cálculos del servicio, Ollama4j, diálogo copiable, notas y botón Asistente IA, tests |
+| docs/v3-documentacion | Pablo y David | README, AGENTS.md, tareas y planificación |
+
+Después: vídeo de la aplicación funcionando (con la respuesta del asistente de IA) y etiqueta `v3.0` en `main`.
